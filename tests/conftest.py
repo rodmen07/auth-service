@@ -10,6 +10,13 @@ import os
 
 import pytest
 
+# Raise the shared per-IP rate-limit ceiling before any test module imports
+# app.rate_limit (the limiter is built from env at import time). Every TestClient
+# request shares a single client IP, so the low production default (20/window)
+# throttles the full suite non-deterministically. Tests that exercise throttling
+# override limiter.max_requests on the instance directly.
+os.environ["RATE_LIMIT_MAX_REQUESTS"] = "100000"
+
 TEST_SERVICE_KEY = "test-service-key"
 os.environ["AUTH_TOKEN_SERVICE_KEY"] = TEST_SERVICE_KEY
 

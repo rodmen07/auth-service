@@ -4,6 +4,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import urlparse
 
 import jwt
 import httpx
@@ -122,9 +123,18 @@ def resolve_cms_callback_url(request: Request) -> str:
 
 
 def _client_ip(request: Request) -> str:
+    # Prefer a trusted, platform-set header the client cannot spoof. Fly.io sets
+    # Fly-Client-IP to the real client address on every request.
+    fly_ip = request.headers.get("fly-client-ip")
+    if fly_ip and fly_ip.strip():
+        return fly_ip.strip()
+    # Fall back to the rightmost X-Forwarded-For entry (the hop appended by the
+    # trusted proxy), never the leftmost, which is fully client-controlled.
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
     if request.client:
         return request.client.host
     return "unknown"
@@ -146,6 +156,32 @@ def _rate_limit_or_none(request: Request) -> JSONResponse | None:
             "X-RateLimit-Remaining": str(remaining),
         },
     )
+
+
+def _portal_redirect_allowed_origins() -> set[str]:
+    """Origins a client-portal OAuth redirect may target.
+
+    Defaults to the configured CORS origins (never '*'); an explicit
+    AUTH_PORTAL_REDIRECT_ORIGINS (comma-separated scheme://host[:port]) overrides.
+    """
+    raw = os.getenv("AUTH_PORTAL_REDIRECT_ORIGINS", "").strip()
+    if raw:
+        origins = {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+        if origins:
+            return origins
+    return {o.rstrip("/") for o in get_allowed_origins()}
+
+
+def _is_allowed_portal_redirect(uri: str) -> bool:
+    """Return True only when uri targets an allowlisted origin over http(s)."""
+    try:
+        parsed = urlparse(uri)
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    return origin in _portal_redirect_allowed_origins()
 
 
 def _admin_subjects() -> set[str]:
@@ -990,8 +1026,9 @@ async def user_oauth_callback(
                 render_user_popup_error("Missing redirect_uri in portal OAuth state", app_base_url),
                 status_code=400,
             )
-        # Basic open-redirect guard: only allow http(s) URIs
-        if not portal_redirect_uri.startswith(("http://", "https://")):
+        # Open-redirect guard: the target must be an allowlisted origin, else the
+        # victim's JWT (appended below) would be exfiltrated to an attacker host.
+        if not _is_allowed_portal_redirect(portal_redirect_uri):
             return HTMLResponse(
                 render_user_popup_error("Invalid redirect_uri", app_base_url),
                 status_code=400,

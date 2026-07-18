@@ -1,3 +1,4 @@
+import html
 import json
 import logging
 import os
@@ -209,6 +210,10 @@ def render_user_popup_success(payload: dict, app_base_url: str) -> str:
 
 def render_user_popup_error(message: str, app_base_url: str) -> str:
     payload_json = json.dumps({"message": message})
+    # message is attacker-controllable (OAuth error_description query param) and
+    # is rendered into the HTML body below, so it must be HTML-escaped to prevent
+    # reflected XSS on the JWT-issuing origin. The JS context above uses json.dumps.
+    safe_message = html.escape(message)
     target_origin = _extract_origin(app_base_url)
     return f"""<!doctype html>
 <html>
@@ -242,7 +247,7 @@ def render_user_popup_error(message: str, app_base_url: str) -> str:
       }})();
     </script>
     <main style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:1.25rem;">
-      <p style="margin:0;">Sign in failed: {message}</p>
+      <p style="margin:0;">Sign in failed: {safe_message}</p>
     </main>
   </body>
 </html>
