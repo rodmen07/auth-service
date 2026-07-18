@@ -48,7 +48,7 @@ tests/
 |---|---|---|
 | `GET` | `/health` | Process liveness |
 | `GET` | `/info` | Service version and feature flags |
-| `POST` | `/auth/token` | Issue JWT (`{ subject, roles }`) |
+| `POST` | `/auth/token` | Issue JWT (`{ subject, roles }`) — service-only, requires `X-Service-Key` |
 | `POST` | `/auth/verify` | Verify/introspect a JWT (`{ token }`) |
 | `GET` | `/cms/auth` | Start Decap CMS GitHub OAuth popup flow |
 | `GET` | `/cms/callback` | Complete OAuth flow, post result to opener |
@@ -56,9 +56,10 @@ tests/
 ### Examples
 
 ```bash
-# Issue token
+# Issue token (service-to-service; requires the AUTH_TOKEN_SERVICE_KEY secret)
 curl -X POST http://localhost:8082/auth/token \
   -H "Content-Type: application/json" \
+  -H "X-Service-Key: $AUTH_TOKEN_SERVICE_KEY" \
   -d '{"subject":"demo-user","roles":["user"]}'
 
 # Verify token
@@ -95,6 +96,7 @@ PYTHONPATH=. pytest -q
 | `AUTH_ALLOWED_ROLES` | `user,planner,admin` | Roles clients may request |
 | `AUTH_PRIVILEGED_ROLES` | `admin` | Roles requiring admin subject |
 | `AUTH_ADMIN_SUBJECTS` | *(empty)* | Subjects allowed privileged roles |
+| `AUTH_TOKEN_SERVICE_KEY` | *(empty)* | Secret required to call `POST /auth/token` (via `X-Service-Key`); empty disables minting |
 | `CMS_GITHUB_CLIENT_ID` | — | GitHub OAuth App client ID |
 | `CMS_GITHUB_CLIENT_SECRET` | — | GitHub OAuth App client secret |
 | `CMS_GITHUB_REDIRECT_URI` | auto-resolved | Must match GitHub OAuth callback URL |

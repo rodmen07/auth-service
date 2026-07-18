@@ -45,13 +45,13 @@ def test_token_endpoint_returns_429_when_rate_limited():
     payload = {"subject": "flood-test", "roles": ["user"]}
 
     try:
-        r1 = client.post("/auth/token", json=payload)
+        r1 = client.post("/auth/token", json=payload, headers={"X-Service-Key": "test-service-key"})
         assert r1.status_code == 200
 
-        r2 = client.post("/auth/token", json=payload)
+        r2 = client.post("/auth/token", json=payload, headers={"X-Service-Key": "test-service-key"})
         assert r2.status_code == 200
 
-        r3 = client.post("/auth/token", json=payload)
+        r3 = client.post("/auth/token", json=payload, headers={"X-Service-Key": "test-service-key"})
         assert r3.status_code == 429
         assert "retry_after_seconds" in r3.json()
         assert "Retry-After" in r3.headers

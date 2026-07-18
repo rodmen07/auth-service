@@ -9,6 +9,7 @@ def test_issue_and_verify_token_round_trip() -> None:
 
     token_response = client.post(
         "/auth/token",
+        headers={"X-Service-Key": "test-service-key"},
         json={"subject": "demo-user", "roles": ["user", "planner"]},
     )
 
@@ -51,6 +52,7 @@ def test_issue_token_rejects_privileged_role_for_non_admin_subject() -> None:
         client = TestClient(app)
         response = client.post(
             "/auth/token",
+            headers={"X-Service-Key": "test-service-key"},
             json={"subject": "regular-user", "roles": ["admin"]},
         )
 
@@ -70,6 +72,7 @@ def test_issue_token_allows_privileged_role_for_admin_subject() -> None:
         client = TestClient(app)
         token_response = client.post(
             "/auth/token",
+            headers={"X-Service-Key": "test-service-key"},
             json={"subject": "admin-user", "roles": ["admin", "ADMIN", "user"]},
         )
 
@@ -98,6 +101,7 @@ def test_revoke_token_makes_verify_return_inactive() -> None:
     # Issue a token.
     token_resp = client.post(
         "/auth/token",
+        headers={"X-Service-Key": "test-service-key"},
         json={"subject": "rev-user", "roles": ["user"]},
     )
     assert token_resp.status_code == 200
@@ -115,3 +119,27 @@ def test_revoke_token_makes_verify_return_inactive() -> None:
     # Verify it's now inactive.
     verify_resp = client.post("/auth/verify", json={"token": access_token})
     assert verify_resp.json()["active"] is False
+
+
+def test_issue_token_without_service_key_is_unauthorized() -> None:
+    client = TestClient(app)
+
+    # No X-Service-Key header: the token-minting endpoint must refuse.
+    response = client.post(
+        "/auth/token",
+        json={"subject": "demo-user", "roles": ["user"]},
+    )
+
+    assert response.status_code == 401
+
+
+def test_issue_token_with_wrong_service_key_is_unauthorized() -> None:
+    client = TestClient(app)
+
+    response = client.post(
+        "/auth/token",
+        json={"subject": "demo-user", "roles": ["user"]},
+        headers={"X-Service-Key": "wrong-key"},
+    )
+
+    assert response.status_code == 401

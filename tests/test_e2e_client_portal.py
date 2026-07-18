@@ -42,6 +42,7 @@ def admin_token(client):
     """Issue an admin JWT via /auth/token (service-to-service endpoint)."""
     resp = client.post(
         "/auth/token",
+        headers={"X-Service-Key": "test-service-key"},
         json={"subject": "admin-e2e-subject", "roles": ["admin"]},
     )
     assert resp.status_code == 200, resp.text
@@ -78,7 +79,7 @@ class TestAdminInviteFlow:
     def test_invite_requires_admin_role(self, client):
         # Issue a non-admin token and try to invite
         non_admin = client.post(
-            "/auth/token", json={"subject": "basic-user", "roles": ["user"]}
+            "/auth/token", json={"subject": "basic-user", "roles": ["user"]}, headers={"X-Service-Key": "test-service-key"}
         ).json()["access_token"]
         resp = client.post(
             "/auth/invite",

@@ -1,3 +1,4 @@
+import hmac
 import logging
 import os
 from collections.abc import AsyncIterator
@@ -286,11 +287,40 @@ async def jwks() -> dict:
     }
 
 
+def _require_service_key(request: Request) -> JSONResponse | None:
+    """Authorize a caller of the token-minting endpoint via a shared service key.
+
+    POST /auth/token can mint a signed JWT for an arbitrary subject, so it must
+    never be callable anonymously. Callers present the key in the X-Service-Key
+    header, compared in constant time against AUTH_TOKEN_SERVICE_KEY.
+
+    Fails closed: if AUTH_TOKEN_SERVICE_KEY is unset the endpoint is disabled, so
+    an unconfigured deployment can never issue tokens for any subject. Returns a
+    JSONResponse to short-circuit an unauthorized request, or None when allowed.
+    """
+    expected = os.getenv("AUTH_TOKEN_SERVICE_KEY", "").strip()
+    if not expected:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "token minting is not configured"},
+        )
+    presented = request.headers.get("x-service-key", "")
+    if not presented or not hmac.compare_digest(presented, expected):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "invalid or missing service key"},
+        )
+    return None
+
+
 @app.post("/auth/token", response_model=None)
 async def issue_token(request: TokenRequest, raw_request: Request) -> TokenResponse | JSONResponse:
     blocked = _rate_limit_or_none(raw_request)
     if blocked:
         return blocked
+    unauthorized = _require_service_key(raw_request)
+    if unauthorized:
+        return unauthorized
     config = get_jwt_config()
     subject = request.subject.strip()
     roles = sanitize_roles(subject=subject, requested_roles=request.roles)
